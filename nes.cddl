@@ -284,7 +284,7 @@ utxo_state =
 compactform_coin = int
 incremental_stake =
   [
-    is_credential_map : { * credential_staking => compactform_coin },
+    is_credential_map : { * credential => compactform_coin },
     is_pointer_map : { * pointer => compactform_coin }
   ]
 gov_state =
