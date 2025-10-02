@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE TypeApplications #-}
 
 module Main where
@@ -12,12 +13,14 @@ import Codec.CBOR.Cuddle.CDDL.CTree (CTreeRoot' (CTreeRoot))
 import Codec.CBOR.Cuddle.CDDL.Resolve (MonoRef, fullResolveCDDL)
 import Codec.CBOR.Cuddle.Parser (pCDDL)
 import Codec.CBOR.Read (deserialiseFromBytes)
-import Codec.CBOR.Term (Term, decodeTerm)
+import Codec.CBOR.Term (Term(TList, TListI), decodeTerm)
 import qualified Data.ByteString.Lazy as BSL
 import Data.Functor.Identity (Identity (runIdentity))
 import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.Map.Strict as Map
+import Text.Read (readMaybe)
 import Data.Maybe (fromJust)
+import Data.Foldable (for_)
 import qualified Data.Text as Text
 import qualified Data.Text.IO as Text
 import System.Environment (getArgs)
@@ -28,31 +31,67 @@ type ResolvedCDDL = CTreeRoot' Identity MonoRef
 data Arguments = Arguments
   { cddlFile :: FilePath
   , cborFile :: FilePath
+  , useLedgerDumpFile :: Bool
   }
+
+-- Expects a ledger dump file of the form
+--   [
+--     config,
+--     initialLedgerState,
+--     finalLedgerState,
+--     ...,
+--   ]
+unwrapLedgerDumpFile :: Term -> Maybe (Term, Term)
+unwrapLedgerDumpFile =
+  \case
+    TList xs -> getLedgerStates xs
+    TListI xs -> getLedgerStates xs
+    _ -> Nothing
+  where
+    getLedgerStates xs =
+      if length xs >= 3 then
+        Just (xs !! 1, xs !! 2)
+      else
+        Nothing
 
 parseArgs :: IO (Either String Arguments)
 parseArgs = do
   args <- getArgs
   case args of
-    [cddl, cbor] -> pure (Right (Arguments cddl cbor))
+    [cddl, cbor, useLedgerDumpFileS] ->
+      case readMaybe useLedgerDumpFileS of
+        Just u -> pure (Right (Arguments cddl cbor u))
+        Nothing -> pure (Left ("couldn't parse boolean flag: " ++ show useLedgerDumpFileS))
     _ -> pure (Left ("unexpected args: " ++ show args))
 
 main :: IO ()
 main = do
   args <- parseArgs
   case args of
-    Right (Arguments cddl cbor) -> do
-      cddlFileContents <- Text.readFile cddl
-      cborFileContents <- BSL.readFile cbor
-      case validate cddlFileContents cborFileContents of
-        Left err -> putStrLn ("error: " ++ err)
-        Right ok -> putStrLn ok
     Left err -> error err
+    Right (Arguments cddl cbor useLedgerDumpFile) -> do
+      termFileContents <- BSL.readFile cbor
+      term <-
+        case tryDecodeCBOR termFileContents of
+          Right t -> pure t
+          Left err -> error err
+      nesCborObjects <-
+        if useLedgerDumpFile then
+          case fmap (\(i, f) -> [i, f]) (unwrapLedgerDumpFile term) of
+            Just xs -> pure xs
+            Nothing -> error "Could not parse dump file"
+        else
+          pure [term]
+      cddlFileContents <- Text.readFile cddl
+      for_ nesCborObjects $ \term -> do
+        let result = validate cddlFileContents term
+        case result of
+          Left err -> putStrLn ("error: " ++ err)
+          Right ok -> putStrLn ok
 
-validate :: Text.Text -> BSL.ByteString -> Either String String
-validate cddlFileContents cborFileContents = do
+validate :: Text.Text -> Term -> Either String String
+validate cddlFileContents cbor = do
   cddl <- tryParseCDDL cddlFileContents
-  cbor <- tryDecodeCBOR cborFileContents
   validation <- tryValidateCBORTerm cddl cbor
   case validation of
     CBORTermResult _ (Valid _) -> Right "valid!"
