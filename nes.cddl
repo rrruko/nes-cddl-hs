@@ -30,7 +30,7 @@ reward_snapshot =
     reward_snapshot_likelihoods : {* key_hash<stake_pool> => likelihood },
     reward_snapshot_leaders : {* credential_staking => set<reward> }
   ]
-likelihood = [float]
+likelihood = [* float]
 pulser =
   [
     pulser_n : int,
@@ -124,12 +124,12 @@ individual_pool_stake =
     individual_pool_stake_vrf : vrf_ver_key_hash<stake_pool_vrf>,
   ]
 rational = #6.30([int, int])
+stake = vmap<credential, compactform_coin>
 vmap<k, v> = { * k => v }
-stake = vmap<credential_staking, compactform_coin>
 snapshot =
   [
     snapshot_stake : stake,
-    snapshot_delegations : vmap<credential_staking, key_hash<stake_pool>>,
+    snapshot_delegations : vmap<credential, key_hash<stake_pool>>,
     snapshot_pool_params : vmap<key_hash<stake_pool>, pool_params>,
   ]
 ledger_state =
@@ -150,7 +150,7 @@ v_state =
     vs_number_of_dormant_epochs: epoch_no
   ]
 committee_state = { * credential_coldcommitteerole => committee_authorization }
-committee_authorization = #6.121(credential_hotcommitteerole) / #6.122(maybe<anchor>)
+committee_authorization = [0, credential_hotcommitteerole] / [1, strict_maybe<anchor>]
 p_state =
   [
     p_state_stake_pool_params : { * keyhash_stakepool => pool_params },
@@ -215,8 +215,8 @@ d_state =
   ]
 umap =
   [
-    um_elems : {* credential_x => um_elem },
-    um_pointers : {* pointer => credential_x }
+    um_elems : {* credential => um_elem },
+    um_pointers : {* pointer => credential }
   ]
 pointer =
   [
@@ -351,16 +351,14 @@ gov_action_ix = int
 drep_state =
   [
     ds_drep_expiry : epoch_no,
-    ds_drep_anchor : maybe<anchor>,
+    ds_drep_anchor : strict_maybe<anchor>,
     ds_drep_deposit : coin,
     ds_drep_delegs : set<credential_x>
   ]
 
-; TODO: incorrect future_pparams repr
-future_pparams = [0]
-
-; future_pparams =
-;   #6.121([]) / #6.122([pparams]) / #6.123([maybe<pparams>])
+future_pparams =
+  [0] / [1, pparams_real] / [2, strict_maybe<pparams_real>]
+pparams_real = [int]
 
 ; TODO: this is an incorrect pparams repr used by my test vectors; switch to
 ; correct representation below
@@ -570,10 +568,10 @@ slot_no = int
 big_nint = null
 certificate = null
 drep_role = null
-credential_hotcommitteerole = bytes
+credential_hotcommitteerole = credential
 credential_coldcommitteerole = credential
 credential_staking = bytes
-credential_x = bytes
+credential_x = credential 
 genesis = null
 genesis_delegate = null
 gen_deleg_vrf = null
@@ -581,6 +579,6 @@ pparam_update_purpose = null
 hard_fork_purpose = null
 committee_purpose = null
 constitution_purpose = null
-credential_dreprole = bytes
+credential_dreprole = credential 
 keyhash_stakepool = bytes
 stake_pool_vrf = null

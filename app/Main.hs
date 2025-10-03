@@ -32,6 +32,7 @@ data Arguments = Arguments
   { cddlFile :: FilePath
   , cborFile :: FilePath
   , useLedgerDumpFile :: Bool
+  , verbose :: Bool
   }
 
 -- Expects a ledger dump file of the form
@@ -54,22 +55,40 @@ unwrapLedgerDumpFile =
       else
         Nothing
 
-parseArgs :: IO (Either String Arguments)
+data Validation err a = Failure err | Success a
+
+instance Functor (Validation err) where
+  fmap f (Failure err) = Failure err
+  fmap f (Success a) = Success (f a)
+
+instance Semigroup err => Applicative (Validation err) where
+  pure x = Success x
+
+  Success f <*> Success x = Success (f x)
+  Success f <*> Failure e = Failure e
+  Failure e <*> Success x = Failure e
+  Failure e <*> Failure e' = Failure (e <> e')
+
+parseArgs :: IO (Validation [String] Arguments)
 parseArgs = do
   args <- getArgs
   case args of
-    [cddl, cbor, useLedgerDumpFileS] ->
-      case readMaybe useLedgerDumpFileS of
-        Just u -> pure (Right (Arguments cddl cbor u))
-        Nothing -> pure (Left ("couldn't parse boolean flag: " ++ show useLedgerDumpFileS))
-    _ -> pure (Left ("unexpected args: " ++ show args))
+    [cddl, cbor, useLedgerDumpFileS, verbose] -> do
+      let u = case readMaybe useLedgerDumpFileS of
+            Just u -> Success u
+            Nothing -> Failure ["couldn't parse boolean flag: " ++ show useLedgerDumpFileS]
+      let v = case readMaybe verbose of
+            Just v -> Success v
+            Nothing -> Failure ["couldn't parse boolean flag: " ++ show verbose]
+      pure (Arguments cddl cbor <$> u <*> v)
+    _ -> pure (Failure ["unexpected args: " ++ show args])
 
 main :: IO ()
 main = do
   args <- parseArgs
   case args of
-    Left err -> error err
-    Right (Arguments cddl cbor useLedgerDumpFile) -> do
+    Failure err -> error (concat err)
+    Success (Arguments cddl cbor useLedgerDumpFile verbose) -> do
       termFileContents <- BSL.readFile cbor
       term <-
         case tryDecodeCBOR termFileContents of
@@ -83,19 +102,24 @@ main = do
         else
           pure [term]
       cddlFileContents <- Text.readFile cddl
-      for_ nesCborObjects $ \term -> do
-        let result = validate cddlFileContents term
-        case result of
-          Left err -> putStrLn ("error: " ++ err)
-          Right ok -> putStrLn ok
+      let results = flip fmap nesCborObjects $ \term -> do
+            let result = validate cddlFileContents term
+            case result of
+              Left err ->
+                if verbose then
+                  "error: " ++ err
+                else 
+                  "invalid!"
+              Right () -> "valid!"
+      print (cbor : results)
 
-validate :: Text.Text -> Term -> Either String String
+validate :: Text.Text -> Term -> Either String () 
 validate cddlFileContents cbor = do
   cddl <- tryParseCDDL cddlFileContents
   validation <- tryValidateCBORTerm cddl cbor
   case validation of
-    CBORTermResult _ (Valid _) -> Right "valid!"
-    CBORTermResult _ err -> Right ("invalid: " ++ show err)
+    CBORTermResult _ (Valid _) -> Right ()
+    CBORTermResult _ err -> Left ("invalid: " ++ show err)
 
 tryParseCDDL :: Text.Text -> Either String CDDL
 tryParseCDDL cddlFileContents = do
