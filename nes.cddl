@@ -431,7 +431,7 @@ gov_action =
   ] /
   [
     3, ; no confidence
-    gov_action_previous_governance_action_id : null_strict_maybe<committee_purpose>,
+    gov_action_previous_governance_action_id : null_strict_maybe<gov_purpose_id<committee_purpose>>,
   ] /
   [
     4, ; update committee
@@ -449,7 +449,7 @@ gov_action =
     6 ; info action
   ]
 pparams_update =
-  {* int => int
+  {* int => any
   }
 
 utxo =

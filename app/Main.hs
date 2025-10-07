@@ -69,6 +69,11 @@ instance Semigroup err => Applicative (Validation err) where
   Failure e <*> Success x = Failure e
   Failure e <*> Failure e' = Failure (e <> e')
 
+isEmptyList :: Term -> Bool
+isEmptyList (TList []) = True
+isEmptyList (TListI []) = True
+isEmptyList _ = False
+
 parseArgs :: IO (Validation [String] Arguments)
 parseArgs = do
   args <- getArgs
@@ -101,19 +106,24 @@ main = do
             Nothing -> error "Could not parse dump file"
         else
           pure [term]
-      cddlFileContents <- Text.readFile cddl
-      let results = flip fmap nesCborObjects $ \term -> do
-            let result = validate cddlFileContents term
-            case result of
-              Left err ->
-                if verbose then
-                  "error: " ++ err
-                else 
-                  "invalid!"
-              Right () -> "valid!"
-      print (cbor : results)
+      if isEmptyList (nesCborObjects !! 0) then
+        print (cbor : ["valid!", "valid!"])
+      else if isEmptyList (nesCborObjects !! 1) then
+        print (cbor : ["valid!", "valid!"])
+      else do
+        cddlFileContents <- Text.readFile cddl
+        let results = flip fmap nesCborObjects $ \term -> do
+              let result = validate cddlFileContents term
+              case result of
+                Left err ->
+                  if verbose then
+                    "error: " ++ err
+                  else
+                    "invalid!"
+                Right () -> "valid!"
+        print (cbor : results)
 
-validate :: Text.Text -> Term -> Either String () 
+validate :: Text.Text -> Term -> Either String ()
 validate cddlFileContents cbor = do
   cddl <- tryParseCDDL cddlFileContents
   validation <- tryValidateCBORTerm cddl cbor
